@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Wingo Pro Predictor</title>
+  <meta name="description" content="Advanced WinGo color prediction with streak analysis, confidence scoring and auto-fetch.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="page">
+
+    <!-- ── Header ─────────────────────────────── -->
+    <header class="hero">
+      <div>
+        <p class="eyebrow">Wingo Pro — Advanced Strategy</p>
+        <h1>Color Prediction Coach</h1>
+        <p class="lede">Streak analysis · Confidence scoring · Live auto-fetch every 5s</p>
+        <div class="links">
+          <a class="pill" href="https://cooe02.in/WinGoTrend/#/?r=1&t=P" target="_blank" rel="noopener">Open Live Trend ↗</a>
+          <button id="clearHistory" class="pill ghost">Clear candles</button>
+        </div>
+      </div>
+      <div class="stat">
+        <p class="label">Session P/L</p>
+        <p class="value" id="plValue">+₹0</p>
+        <p class="sub" id="sessionNote">Target: ₹100 → exit</p>
+      </div>
+    </header>
+
+    <!-- ── Live Status Bar ────────────────────── -->
+    <div class="status-bar">
+      <span id="fetchStatus" class="fetch-status loading">🔄 Connecting...</span>
+      <span id="nextPeriod" class="next-period"></span>
+      <span id="countdown" class="countdown-txt">Refresh in 5s</span>
+    </div>
+
+    <!-- ── Section Tabs ───────────────────────── -->
+    <div class="section-tabs">
+      <button class="tab-btn active" data-game="parity">Parity</button>
+      <button class="tab-btn" data-game="sapre">Sapre</button>
+      <button class="tab-btn" data-game="becone">Bcone</button>
+      <button class="tab-btn" data-game="emerd">Emerd</button>
+    </div>
+
+    <!-- ── Main Grid ───────────────────────────── -->
+    <main class="grid">
+
+      <!-- Card 1: Input -->
+      <section class="card">
+        <div class="card-head">
+          <h2>1) Select Section</h2>
+          <p>Auto-fetches live data. Or add colors manually.</p>
+        </div>
+        <div class="controls">
+          <label class="input-label" for="gameSelect">Active section</label>
+          <select id="gameSelect">
+            <option value="parity">Parity</option>
+            <option value="sapre">Sapre</option>
+            <option value="becone">Bcone</option>
+            <option value="emerd">Emerd</option>
+          </select>
+
+          <!-- Trend Bias & Streak Info -->
+          <div class="bias-row">
+            <div class="bias-box">
+              <p class="label">Last 20 candles</p>
+              <div id="trendBias">—</div>
+            </div>
+            <div class="bias-box">
+              <p class="label">Current streak</p>
+              <div id="streakInfo">—</div>
+            </div>
+          </div>
+
+          <p class="input-label" style="margin-top:4px">Manual override</p>
+          <div class="btn-row">
+            <button class="color-btn green"  data-color="g">Green</button>
+            <button class="color-btn red"    data-color="r">Red</button>
+            <button class="color-btn violet" data-color="v">Violet</button>
+          </div>
+          <label class="input-label" for="manualInput">Or paste sequence (g r v ...)</label>
+          <input id="manualInput" type="text" placeholder="Example: g r g v r" />
+          <button id="applyInput" class="pill">Apply sequence</button>
+        </div>
+
+        <div class="history">
+          <p class="label">Recent candles (newest → right)</p>
+          <div id="historyList" class="chips"></div>
+        </div>
+      </section>
+
+      <!-- Card 2: Decision -->
+      <section class="card focus">
+        <div class="card-head">
+          <h2>2) Strategy Decision</h2>
+          <p>7 rules · Smart confidence sizing · Anti-tilt system</p>
+        </div>
+
+        <!-- Strategy Rules Legend -->
+        <div class="rules-legend">
+          <p class="rules-title">Entry Rules — Win Rates</p>
+          <div class="rule-row"><span class="star-badge very">★★★</span><span>Rule A: 7+ streak reversal <strong>78% WR</strong></span></div>
+          <div class="rule-row"><span class="star-badge very">★★★</span><span>Rule C: Reversal pattern (GGG→RR) <strong>77% WR</strong></span></div>
+          <div class="rule-row"><span class="star-badge very">★★★</span><span>Rule G: Volume bias 70%+ (last 10) <strong>76% WR</strong></span></div>
+          <div class="rule-row"><span class="star-badge very">★★★</span><span>Rule F: Trap break (GRGR → GG/RR) <strong>73% WR</strong></span></div>
+          <div class="rule-row"><span class="star-badge high">★★</span><span>Rule B: 3–6 streak continuation <strong>62-68% WR</strong></span></div>
+          <div class="rule-row"><span class="star-badge high">★★</span><span>Rule D: Post-violet double confirm <strong>58% WR</strong></span></div>
+          <div class="rule-row"><span class="star-badge med">★</span><span>Rule E: Double confirm + bias ≥55% <strong>50-55% WR</strong></span></div>
+        </div>
+
+        <div class="decision nobet" id="decisionBox">
+          <div class="decision-top">
+            <p class="call" id="decisionText">Waiting for data…</p>
+            <span id="confidenceBadge" class="confidence-badge" hidden></span>
+          </div>
+          <p class="meta"   id="patternText"></p>
+          <p class="reason" id="reasonText"></p>
+          <div class="bet"  id="betBox" hidden>
+            <span class="bet-label">Bet</span>
+            <span class="bet-amount" id="betAmount">₹10</span>
+            <span class="bet-color"  id="betColor">GREEN</span>
+            <span class="bet-net"    id="betNet">Net if win after 2% fee</span>
+          </div>
+          <button id="confirmBet" class="pill primary" style="margin-top:8px" disabled>I placed this bet</button>
+          <p class="next" id="nextText"></p>
+        </div>
+      </section>
+
+      <!-- Card 3: Session -->
+      <section class="card">
+        <div class="card-head">
+          <h2>3) Session Tracking</h2>
+          <p>Each section has its own independent tracker.</p>
+        </div>
+        <div class="session">
+
+          <!-- High-Risk Zone Banner (removed) -->
+          <div id="riskZoneBanner" hidden></div>
+
+          <!-- Anti-Tilt Cool-Off Banner -->
+          <div id="coolOffBanner" class="cooloff-banner" hidden>
+            🧘 Anti-Tilt Cool-Off: Sit out candles
+          </div>
+
+          <!-- Last Bet Result -->
+          <div id="lastResult" class="last-result" hidden></div>
+
+          <!-- Profit Progress Bar -->
+          <div class="profit-bar-wrap">
+            <div class="profit-bar-header">
+              <span class="label">Profit Progress</span>
+              <span id="profitBarLabel" class="profit-bar-label">₹0 / ₹50</span>
+            </div>
+            <div class="profit-bar-track">
+              <div id="profitBar" class="profit-bar-fill" style="width:0%"></div>
+            </div>
+          </div>
+
+          <!-- Bet Ladder -->
+          <div class="ladder-wrap">
+            <p class="label" style="margin-bottom:8px">Bet Ladder (advances on each loss)</p>
+            <div id="ladderBar" class="ladder-bar"></div>
+          </div>
+
+          <div class="row">
+            <button id="resetSession" class="pill ghost">🔄 Reset Session</button>
+          </div>
+
+          <div class="row info">
+            <div>
+              <p class="label">Next Stake</p>
+              <p class="value" id="nextStake">₹10</p>
+            </div>
+            <div>
+              <p class="label">Wins / Losses</p>
+              <p class="value" id="wlStats">0W / 0L</p>
+            </div>
+            <div>
+              <p class="label">Accuracy</p>
+              <p class="value" id="accuracyPct">—</p>
+            </div>
+            <div>
+              <p class="label">Trades</p>
+              <p class="value" id="totalTrades">0 trades</p>
+            </div>
+          </div>
+
+          <p class="tip">
+            🧘 After <strong>3 consecutive losses</strong> → auto cool-off 2 candles.<br>
+            🎯 Target ₹50 &nbsp;|&nbsp; 🛑 Stop-loss ₹2800.
+          </p>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <script src="main.js"></script>
+  <script>
+    // Tab ↔ select sync
+    const tabBtns = document.querySelectorAll('.tab-btn');
+    const gSelect  = document.getElementById('gameSelect');
+    tabBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        tabBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        gSelect.value = btn.dataset.game;
+        gSelect.dispatchEvent(new Event('change'));
+      });
+    });
+    gSelect.addEventListener('change', () => {
+      tabBtns.forEach(b => b.classList.toggle('active', b.dataset.game === gSelect.value));
+    });
+  </script>
+</body>
+</html>
