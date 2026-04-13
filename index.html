@@ -3,12 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Wingo Pro Predictor</title>
-  <meta name="description" content="Advanced WinGo color prediction with streak analysis, confidence scoring and auto-fetch.">
+  <title>Wingo Pro Predictor — ML Enhanced</title>
+  <meta name="description" content="Advanced WinGo color prediction with per-section neural network ML engine, auto-learning, and smart signal optimization.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
+  <!-- TensorFlow.js — powers per-section neural network ML engine -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
 </head>
 <body>
   <div class="page">
@@ -16,9 +18,9 @@
     <!-- ── Header ─────────────────────────────── -->
     <header class="hero">
       <div>
-        <p class="eyebrow">Wingo Pro — Advanced Strategy</p>
+        <p class="eyebrow">Wingo Pro — Neural ML Engine v3</p>
         <h1>Color Prediction Coach</h1>
-        <p class="lede">Streak analysis · Confidence scoring · Live auto-fetch every 5s</p>
+        <p class="lede">4 Neural Networks · Auto-learns every trade · Signal optimizer · Live auto-fetch every 5s</p>
         <div class="links">
           <a class="pill" href="https://cooe02.in/WinGoTrend/#/?r=1&t=P" target="_blank" rel="noopener">Open Live Trend ↗</a>
           <button id="clearHistory" class="pill ghost">Clear candles</button>
@@ -30,6 +32,19 @@
         <p class="sub" id="sessionNote">Target: ₹100 → exit</p>
       </div>
     </header>
+
+    <!-- ── ML Status Banner ──────────────────── -->
+    <div class="ml-status-banner" id="mlStatusBanner">
+      <div class="ml-status-inner">
+        <span class="ml-badge" id="mlBadge">🧠 ML Loading...</span>
+        <div class="ml-section-stats" id="mlSectionStats">
+          <span class="ml-stat-chip" id="mlStatParity">Parity: —</span>
+          <span class="ml-stat-chip" id="mlStatSapre">Sapre: —</span>
+          <span class="ml-stat-chip" id="mlStatBecone">Bcone: —</span>
+          <span class="ml-stat-chip" id="mlStatEmerd">Emerd: —</span>
+        </div>
+      </div>
+    </div>
 
     <!-- ── Live Status Bar ────────────────────── -->
     <div class="status-bar">
@@ -97,7 +112,7 @@
       <section class="card focus">
         <div class="card-head">
           <h2>2) Strategy Decision</h2>
-          <p>7 rules · Smart confidence sizing · Anti-tilt system</p>
+          <p>Rule engine + ML neural network optimizer</p>
         </div>
 
         <!-- Strategy Rules Legend -->
@@ -110,6 +125,7 @@
           <div class="rule-row"><span class="star-badge high">★★</span><span>Rule B: 3–6 streak continuation <strong>62-68% WR</strong></span></div>
           <div class="rule-row"><span class="star-badge high">★★</span><span>Rule D: Post-violet double confirm <strong>58% WR</strong></span></div>
           <div class="rule-row"><span class="star-badge med">★</span><span>Rule E: Double confirm + bias ≥55% <strong>50-55% WR</strong></span></div>
+          <div class="rule-row ml-rule-row"><span class="star-badge ml">🧠 ML</span><span>Neural net override / confirmation <strong id="mlWrDisplay">Learning…</strong></span></div>
         </div>
 
         <div class="decision nobet" id="decisionBox">
@@ -119,6 +135,37 @@
           </div>
           <p class="meta"   id="patternText"></p>
           <p class="reason" id="reasonText"></p>
+
+          <!-- ML Insight Panel -->
+          <div class="ml-insight-panel" id="mlInsightPanel" style="display:none">
+            <div class="ml-insight-row">
+              <span class="ml-insight-label">🧠 ML Decision</span>
+              <span class="ml-insight-value" id="mlInsightDecision">—</span>
+            </div>
+            <div class="ml-insight-row">
+              <span class="ml-insight-label">Confidence</span>
+              <span class="ml-insight-value" id="mlInsightConf">—</span>
+            </div>
+            <div class="ml-prob-bar-wrap">
+              <div class="ml-prob-bar-item">
+                <span class="ml-prob-label green-text">GREEN</span>
+                <div class="ml-prob-track"><div class="ml-prob-fill green-fill" id="mlProbGreen" style="width:0%"></div></div>
+                <span class="ml-prob-pct" id="mlProbGreenPct">0%</span>
+              </div>
+              <div class="ml-prob-bar-item">
+                <span class="ml-prob-label red-text">RED</span>
+                <div class="ml-prob-track"><div class="ml-prob-fill red-fill" id="mlProbRed" style="width:0%"></div></div>
+                <span class="ml-prob-pct" id="mlProbRedPct">0%</span>
+              </div>
+              <div class="ml-prob-bar-item">
+                <span class="ml-prob-label muted-text">NO BET</span>
+                <div class="ml-prob-track"><div class="ml-prob-fill nobet-fill" id="mlProbNobet" style="width:0%"></div></div>
+                <span class="ml-prob-pct" id="mlProbNobetPct">0%</span>
+              </div>
+            </div>
+            <div class="ml-override-tag" id="mlOverrideTag" style="display:none"></div>
+          </div>
+
           <div class="bet"  id="betBox" hidden>
             <span class="bet-label">Bet</span>
             <span class="bet-amount" id="betAmount">₹10</span>
@@ -141,24 +188,8 @@
           <!-- High-Risk Zone Banner (removed) -->
           <div id="riskZoneBanner" hidden></div>
 
-          <!-- Anti-Tilt Cool-Off Banner -->
-          <div id="coolOffBanner" class="cooloff-banner" hidden>
-            🧘 Anti-Tilt Cool-Off: Sit out candles
-          </div>
-
           <!-- Last Bet Result -->
           <div id="lastResult" class="last-result" hidden></div>
-
-          <!-- Profit Progress Bar -->
-          <div class="profit-bar-wrap">
-            <div class="profit-bar-header">
-              <span class="label">Profit Progress</span>
-              <span id="profitBarLabel" class="profit-bar-label">₹0 / ₹50</span>
-            </div>
-            <div class="profit-bar-track">
-              <div id="profitBar" class="profit-bar-fill" style="width:0%"></div>
-            </div>
-          </div>
 
           <!-- Bet Ladder -->
           <div class="ladder-wrap">
@@ -168,6 +199,9 @@
 
           <div class="row">
             <button id="resetSession" class="pill ghost">🔄 Reset Session</button>
+            <button id="resetMLModel" class="pill ghost danger-pill" title="Reset ML model for this section">🧠 Reset ML</button>
+            <button id="resetSLE" class="pill ghost danger-pill" title="Reset self-learning memory">🌱 Reset Brain</button>
+            <button id="resetZLS" class="pill ghost danger-pill" title="Reset Zero-Loss Shield">🛡️ Reset Shield</button>
           </div>
 
           <div class="row info">
@@ -189,16 +223,322 @@
             </div>
           </div>
 
+          <!-- ML Section Stats Card -->
+          <div class="ml-section-card" id="mlSectionCard">
+            <p class="label" style="margin-bottom:8px">🧠 ML Model — This Section</p>
+            <div class="ml-section-grid">
+              <div class="ml-stat-box">
+                <p class="ml-stat-label">ML Trades</p>
+                <p class="ml-stat-val" id="mlTradesCount">—</p>
+              </div>
+              <div class="ml-stat-box">
+                <p class="ml-stat-label">ML Accuracy</p>
+                <p class="ml-stat-val" id="mlAccuracyDisplay">—</p>
+              </div>
+              <div class="ml-stat-box">
+                <p class="ml-stat-label">Status</p>
+                <p class="ml-stat-val" id="mlStatusLabel">Loading</p>
+              </div>
+            </div>
+            <div class="ml-rule-insights" id="mlRuleInsights" style="display:none">
+              <p class="ml-insights-title">📊 Rule Performance Insights</p>
+              <div id="mlInsightsText" class="ml-insights-text"></div>
+            </div>
+          </div>
+
           <p class="tip">
-            🧘 After <strong>3 consecutive losses</strong> → auto cool-off 2 candles.<br>
             🎯 Target ₹50 &nbsp;|&nbsp; 🛑 Stop-loss ₹2800.
           </p>
         </div>
       </section>
 
     </main>
+
+    <!-- ── Zero-Loss Shield Live Panel ── -->
+    <section class="card zls-panel-card" style="margin-top:18px">
+      <div class="card-head">
+        <h2>🛡️ Zero-Loss Shield</h2>
+        <p>Composite signal scoring · Last-4 loss guard · Pattern cooldown · Recovery mode</p>
+      </div>
+
+      <!-- Status row -->
+      <div class="zls-top-row">
+        <div class="zls-info-box" style="flex:2">
+          <p class="zls-label">Shield Status</p>
+          <p class="zls-chip zls-ok" id="zlsStatus">🛡️ Shield Active</p>
+        </div>
+        <div class="zls-info-box">
+          <p class="zls-label">Current Step</p>
+          <p class="zls-big" id="zlsCurrentStep" style="color:#5be49b">Step 1: ₹10</p>
+        </div>
+        <div class="zls-info-box">
+          <p class="zls-label">Last 4 Trades</p>
+          <p class="zls-last4" id="zlsLast4">— — — —</p>
+        </div>
+        <div class="zls-info-box">
+          <p class="zls-label">Overall WR</p>
+          <p class="zls-big" id="zlsWinRate">—</p>
+        </div>
+        <div class="zls-info-box">
+          <p class="zls-label">₹170+ WR</p>
+          <p class="zls-big" id="zlsHighStakeWR" style="color:var(--muted)">—</p>
+        </div>
+      </div>
+
+      <!-- Score bar -->
+      <div class="zls-score-section">
+        <div class="zls-score-header">
+          <span class="zls-label">Signal Quality Score</span>
+          <span class="zls-score-nums">
+            <span id="zlsScore">0</span><span class="zls-sep">/100</span>
+            <span class="zls-gate-label">&nbsp;(Gate: <span id="zlsGate">72</span>)</span>
+          </span>
+        </div>
+        <div class="zls-score-track">
+          <div class="zls-score-bar" id="zlsScoreBar" style="width:0%"></div>
+          <!-- Gate markers -->
+          <div class="zls-gate-marker" style="left:72%" title="Normal gate (72)"></div>
+          <div class="zls-gate-marker zls-gate-strict" style="left:84%" title="Strict gate after 1 loss (84)"></div>
+        </div>
+        <div class="zls-gate-labels">
+          <span style="left:72%">72</span>
+          <span style="left:84%">84</span>
+        </div>
+      </div>
+
+      <!-- Advice / next setup row -->
+      <div class="zls-advice-row" id="zlsAdviceRow" style="display:none">
+        <p class="zls-advice-label">💡 Next Setup Needed</p>
+        <p class="zls-advice-text" id="zlsAdvice"></p>
+      </div>
+
+      <!-- Cooldown info -->
+      <div class="zls-footer-row">
+        <span id="zlsCooldowns" class="zls-cd-text">✅ No active cooldowns</span>
+        <span class="zls-divider">|</span>
+        <span class="zls-help-text">₹10: 62+ · ₹80: 80+ · ₹170: 88+ · ₹340: 92+ · ₹690: 95+ · ₹1400: 97+</span>
+      </div>
+    </section>
+
+    <!-- ── Self-Learning Dashboard ── -->
+    <section class="card sle-dashboard-card" style="margin-top:18px">
+      <div class="card-head">
+        <h2>🧠 Self-Learning Dashboard</h2>
+        <p>Pattern memory · Rule performance · Auto-discovered rules · Adaptive thresholds</p>
+      </div>
+
+      <!-- Top stats row -->
+      <div class="sle-top-stats">
+        <div class="sle-stat-box">
+          <p class="sle-stat-label">Trades Learned</p>
+          <p class="sle-stat-val" id="sleTotalLearned">0</p>
+        </div>
+        <div class="sle-stat-box">
+          <p class="sle-stat-label">Recent Win Rate</p>
+          <p class="sle-stat-val" id="sleRecentWR">—</p>
+        </div>
+        <div class="sle-stat-box">
+          <p class="sle-stat-label">Auto-Rules Found</p>
+          <p class="sle-stat-val" id="sleNewRules">0</p>
+        </div>
+        <div class="sle-stat-box">
+          <p class="sle-stat-label">Loss Traps Blocked</p>
+          <p class="sle-stat-val" id="sleTraps">0</p>
+        </div>
+        <div class="sle-stat-box" style="flex:2; min-width:160px">
+          <p class="sle-stat-label">Brain Status</p>
+          <p class="sle-status sle-learning" id="sleStatus">🌱 Warming up...</p>
+        </div>
+      </div>
+
+      <!-- Rule Performance Table -->
+      <div class="sle-section">
+        <p class="sle-section-title">📊 Rule Performance (this section, live)</p>
+        <div class="sle-rule-table" id="sleRuleTable">
+          <p class="sle-empty">No trades yet — start betting to populate rule stats.</p>
+        </div>
+      </div>
+
+      <!-- Pattern Memory Info -->
+      <div class="sle-section">
+        <p class="sle-section-title">🔬 Pattern Memory</p>
+        <p class="sle-pattern-count" id="slePatternCount">0 patterns | 0 auto-rules</p>
+      </div>
+
+      <!-- Adaptive Thresholds (shown only when active) -->
+      <div class="sle-section" id="sleAdaptiveSection" style="display:none">
+        <p class="sle-section-title">⚙️ Adaptive Thresholds (auto-adjusted)</p>
+        <div class="sle-adapt-chips" id="sleAdaptiveHints"></div>
+      </div>
+
+      <!-- How it works -->
+      <div class="sle-howto">
+        <p class="sle-howto-title">How the Brain Works</p>
+        <div class="sle-howto-grid">
+          <div class="sle-howto-item">📖 <strong>Pattern Memory</strong> — tracks every 3–6 candle sequence before each bet</div>
+          <div class="sle-howto-item">🚫 <strong>Loss Trap</strong> — blocks bets on sequences with 65%+ historical loss rate</div>
+          <div class="sle-howto-item">🆕 <strong>Auto-Rules</strong> — new rules fire when a sequence hits 70%+ win rate over 7+ samples</div>
+          <div class="sle-howto-item">⚙️ <strong>Adaptive Config</strong> — streak & bias thresholds auto-adjust per section's actual win rates</div>
+          <div class="sle-howto-item">🧊 <strong>Cold Streak Guard</strong> — pauses betting after 3 consecutive losses to protect bankroll</div>
+          <div class="sle-howto-item">🔥 <strong>Hot Streak Boost</strong> — adds confidence bonus after 3 consecutive wins</div>
+        </div>
+      </div>
+    </section>
   </div>
 
+  <!-- ━━━━━━━━━━━━━━━━━━━━━━━━━━ ALL 15 IMPROVEMENTS ━━━━━━━━━━━━━━━━━━━━━━━ -->
+  <div class="imp-wrapper">
+
+    <!-- ① Visual Candle History + ② Countdown + ③ Signal Gauge + ⑫ Bias + ⑬ Choppiness -->
+    <div class="imp-row-top">
+
+      <!-- LEFT: Candle Circles + Countdown -->
+      <section class="card imp-card">
+        <div class="card-head">
+          <h2>📊 Live Market View</h2>
+          <p>Visual candle history · Countdown · Bias · Choppiness</p>
+        </div>
+
+        <!-- ① Candle Circles -->
+        <div class="cc-section">
+          <p class="imp-label">Last 20 Candles</p>
+          <div id="candleCircles" class="candle-circles-row"></div>
+          <p id="ccStreakInfo" class="cc-streak-info">—</p>
+        </div>
+
+        <!-- ② Big Countdown Timer -->
+        <div class="countdown-big-wrap">
+          <div class="countdown-big-inner">
+            <p class="imp-label">Next Candle In</p>
+            <div id="bigCountdown" class="big-countdown">--:--</div>
+            <div class="countdown-bar-track">
+              <div id="countdownBar" class="countdown-bar-fill"></div>
+            </div>
+          </div>
+
+          <!-- ③ Signal Gauge -->
+          <div class="gauge-wrap">
+            <p class="imp-label">Signal Score</p>
+            <canvas id="signalGauge" width="130" height="80"></canvas>
+          </div>
+        </div>
+
+        <!-- ⑫ Market Bias Bar -->
+        <div class="bias-section">
+          <p class="imp-label">Market Bias (last 20)</p>
+          <div class="bias-bar-outer">
+            <div id="biasBarGreen" class="bias-seg bias-green" style="flex:1"></div>
+            <div id="biasBarRed"   class="bias-seg bias-red"   style="flex:1"></div>
+          </div>
+          <div class="bias-labels">
+            <span id="biasGreenPct">🟢 —</span>
+            <span id="biasRedPct"  >🔴 —</span>
+          </div>
+          <p id="biasSummary" class="bias-summary">—</p>
+        </div>
+
+        <!-- ⑬ Choppiness Meter -->
+        <div class="chop-section">
+          <p class="imp-label">Market Choppiness</p>
+          <div class="chop-bar-track">
+            <div id="choppinessBar" class="chop-bar-fill" style="width:0%"></div>
+          </div>
+          <p id="choppinessLabel" class="chop-label">—</p>
+        </div>
+      </section>
+
+      <!-- RIGHT: Signal Gauge full + Best Section + Win Rate Chart -->
+      <div class="imp-col-right">
+
+        <!-- ⑭ Best Section Finder -->
+        <section class="card imp-card">
+          <div class="card-head">
+            <h2>🏆 Best Section Finder</h2>
+            <p>ZLS signal score comparison across all 4 sections</p>
+          </div>
+          <div id="bestSectionBox" class="best-section-box">
+            <p style="color:var(--muted);font-size:13px">Waiting for signals…</p>
+          </div>
+        </section>
+
+        <!-- ⑥ Win Rate Chart -->
+        <section class="card imp-card">
+          <div class="card-head">
+            <h2>📈 Win Rate Chart</h2>
+            <p>Live session accuracy trend</p>
+          </div>
+          <canvas id="winRateChart" width="340" height="120" style="width:100%;border-radius:8px"></canvas>
+          <div class="chart-legend">
+            <span style="color:#5be49b">━ Win Rate</span>
+            <span style="color:#f9d66c;margin-left:12px">- - Break-even (50%)</span>
+          </div>
+        </section>
+
+        <!-- ⑧ Streak Stats -->
+        <section class="card imp-card">
+          <div class="card-head">
+            <h2>🔥 Streak Statistics</h2>
+            <p>Max wins/losses &amp; current run</p>
+          </div>
+          <div id="streakStatsBox" class="streak-stats-box"></div>
+        </section>
+
+      </div>
+    </div>
+
+    <!-- ⑮ Pattern Heatmap -->
+    <section class="card imp-card" style="margin-top:16px">
+      <div class="card-head">
+        <h2>🔥 Pattern Win Rate Heatmap</h2>
+        <p>Live win rate per rule — hotter = more profitable</p>
+      </div>
+      <div id="patternHeatmap" class="pattern-heatmap"></div>
+    </section>
+
+    <!-- ⑤ Trade History Log -->
+    <section class="card imp-card" style="margin-top:16px">
+      <div class="card-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <div>
+          <h2>📋 Trade History Log</h2>
+          <p>Last 30 trades — period, color, result, P&amp;L</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <!-- ⑨ Sound -->
+          <button id="soundToggleBtn" class="pill ghost imp-ctrl-btn">🔊 Sound: ON</button>
+          <!-- ⑩ Push -->
+          <button id="pushToggleBtn"  class="pill ghost imp-ctrl-btn">🔕 Push: OFF</button>
+        </div>
+      </div>
+      <div class="trade-log-wrap">
+        <table class="trade-log-table">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Section</th>
+              <th>Color</th>
+              <th>Stake</th>
+              <th>P&amp;L</th>
+              <th>Result</th>
+              <th>Pattern</th>
+            </tr>
+          </thead>
+          <tbody id="tradeLogBody">
+            <tr><td colspan="7" style="text-align:center;color:var(--muted)">No trades yet — place your first bet!</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </div><!-- end imp-wrapper -->
+
+  <!-- ⑪ Toast Notification Container -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- Load scripts: ZLS first, then SLE, ML engine, improvements, then main app -->
+  <script src="zero-loss-shield.js"></script>
+  <script src="self-learning-engine.js"></script>
+  <script src="ml-engine.js"></script>
+  <script src="improvements.js"></script>
   <script src="main.js"></script>
   <script>
     // Tab ↔ select sync

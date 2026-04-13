@@ -23,8 +23,148 @@ const betNetEl      = document.getElementById('betNet');
 const confirmBetBtn = document.getElementById('confirmBet');
 const accuracyEl    = document.getElementById('accuracyPct');
 const totalTradesEl = document.getElementById('totalTrades');
-const coolOffBannerEl = document.getElementById('coolOffBanner');
 const lastResultEl  = document.getElementById('lastResult');
+
+// ─── ML Engine Integration ───────────────────────────────────────────────────
+let mlReady = false;
+
+// Initialize ML engine asynchronously (doesn't block UI)
+async function initML() {
+  try {
+    updateMLBanner('loading', '🧠 Neural networks initializing...');
+    await WingoML.init();
+    mlReady = true;
+    WingoML.onUpdateCallback = (section, stats) => updateMLStats(section, stats);
+    updateMLBanner('ready', '🧠 ML Engine Active — 4 Neural Networks Online');
+    // Update stats for all sections
+    for (const s of ['parity', 'sapre', 'becone', 'emerd']) {
+      updateMLStats(s, WingoML.getStats(s));
+    }
+    updateMLSectionCard();
+    console.log('[Main] ML Engine ready ✅');
+  } catch (e) {
+    console.error('[Main] ML Engine failed to init:', e);
+    updateMLBanner('error', '⚠️ ML offline — rule engine only');
+  }
+}
+
+function updateMLBanner(status, text) {
+  const badge = document.getElementById('mlBadge');
+  if (!badge) return;
+  badge.textContent = text;
+  badge.className = 'ml-badge ml-badge-' + status;
+}
+
+function updateMLStats(section, stats) {
+  const elId = { parity: 'mlStatParity', sapre: 'mlStatSapre', becone: 'mlStatBecone', emerd: 'mlStatEmerd' };
+  const el = document.getElementById(elId[section]);
+  if (!el) return;
+  const label = { parity: 'Parity', sapre: 'Sapre', becone: 'Bcone', emerd: 'Emerd' }[section];
+  if (stats.totalTrades === 0) {
+    el.textContent = `${label}: Learning...`;
+    el.className   = 'ml-stat-chip ml-chip-learning';
+  } else {
+    const acc = (stats.mlAccuracy * 100).toFixed(0);
+    el.textContent = `${label}: ${acc}% (${stats.totalTrades}T)`;
+    el.className   = 'ml-stat-chip ' + (stats.mlAccuracy >= 0.6 ? 'ml-chip-good' : stats.mlAccuracy >= 0.45 ? 'ml-chip-ok' : 'ml-chip-learning');
+  }
+  // If it's the current section, also update the card
+  if (section === currentGame) updateMLSectionCard();
+}
+
+function updateMLSectionCard() {
+  if (!mlReady) return;
+  const stats = WingoML.getStats(currentGame);
+  const tradesEl = document.getElementById('mlTradesCount');
+  const accEl    = document.getElementById('mlAccuracyDisplay');
+  const statusEl = document.getElementById('mlStatusLabel');
+  const wrEl     = document.getElementById('mlWrDisplay');
+
+  if (tradesEl) tradesEl.textContent = stats.totalTrades || '0';
+  if (accEl)    accEl.textContent    = stats.totalTrades > 0 ? `${(stats.mlAccuracy * 100).toFixed(1)}%` : '—';
+  if (statusEl) {
+    if (stats.totalTrades === 0) {
+      statusEl.textContent = 'Warmup';
+      statusEl.style.color = '#f9d66c';
+    } else if (stats.totalTrades < 8) {
+      statusEl.textContent = `Learning (${stats.totalTrades}/8)`;
+      statusEl.style.color = '#f9d66c';
+    } else if (stats.mlAccuracy >= 0.6) {
+      statusEl.textContent = '✅ Active';
+      statusEl.style.color = '#5be49b';
+    } else {
+      statusEl.textContent = '⚡ Calibrating';
+      statusEl.style.color = '#9c7bff';
+    }
+  }
+  if (wrEl) {
+    wrEl.textContent = stats.totalTrades >= 8
+      ? `${(stats.mlAccuracy * 100).toFixed(0)}% ML Acc`
+      : 'Learning…';
+  }
+
+  // Rule insights
+  const adj = WingoML.getDynamicRuleAdjustments(currentGame);
+  const insightsWrap = document.getElementById('mlRuleInsights');
+  const insightsText = document.getElementById('mlInsightsText');
+  if (adj && insightsWrap && insightsText) {
+    insightsWrap.style.display = 'block';
+    insightsText.innerHTML = adj.recommendation
+      .map(r => `<div class="ml-insight-item">${r}</div>`).join('') ||
+      '<div class="ml-insight-item">✅ All rules performing normally.</div>';
+  } else if (insightsWrap) {
+    insightsWrap.style.display = 'none';
+  }
+}
+
+function updateMLInsightPanel(mlResult) {
+  const panel = document.getElementById('mlInsightPanel');
+  if (!panel || !mlResult) { if (panel) panel.style.display = 'none'; return; }
+
+  panel.style.display = 'block';
+
+  const decEl  = document.getElementById('mlInsightDecision');
+  const confEl = document.getElementById('mlInsightConf');
+  const pgEl   = document.getElementById('mlProbGreen');
+  const prEl   = document.getElementById('mlProbRed');
+  const pnEl   = document.getElementById('mlProbNobet');
+  const pgPct  = document.getElementById('mlProbGreenPct');
+  const prPct  = document.getElementById('mlProbRedPct');
+  const pnPct  = document.getElementById('mlProbNobetPct');
+  const tag    = document.getElementById('mlOverrideTag');
+
+  if (decEl) {
+    decEl.textContent = mlResult.mlDecision || '—';
+    decEl.style.color = mlResult.mlDecision === 'GREEN' ? '#5be49b'
+      : mlResult.mlDecision === 'RED' ? '#ff5c8a' : '#9bb1d0';
+  }
+  if (confEl) confEl.textContent = mlResult.mlConfidence
+    ? `${(mlResult.mlConfidence * 100).toFixed(1)}%` : '—';
+
+  const gp = Math.round((mlResult.mlGreenProb || 0) * 100);
+  const rp = Math.round((mlResult.mlRedProb   || 0) * 100);
+  const np = Math.round((mlResult.mlNobetProb || 0) * 100);
+  if (pgEl)  pgEl.style.width  = `${gp}%`;
+  if (prEl)  prEl.style.width  = `${rp}%`;
+  if (pnEl)  pnEl.style.width  = `${np}%`;
+  if (pgPct) pgPct.textContent = `${gp}%`;
+  if (prPct) prPct.textContent = `${rp}%`;
+  if (pnPct) pnPct.textContent = `${np}%`;
+
+  if (tag) {
+    if (mlResult.mlOverride) {
+      tag.style.display = 'block';
+      tag.textContent   = `🧠 ML Override: ${mlResult.mlOverrideReason}`;
+      tag.className     = 'ml-override-tag ml-override-active';
+    } else if (mlResult.mlOverrideReason) {
+      tag.style.display = 'block';
+      tag.textContent   = `🧠 ${mlResult.mlOverrideReason}`;
+      tag.className     = 'ml-override-tag ml-override-info';
+    } else {
+      tag.style.display = 'none';
+    }
+  }
+}
 
 // ─── Config ──────────────────────────────────────────────────────────────────
 // Auto-detects: Render/production vs localhost (local dev)
@@ -33,6 +173,15 @@ const lastResultEl  = document.getElementById('lastResult');
 const TREND_PROXY = window.location.hostname === 'localhost' || window.location.protocol === 'file:'
   ? 'http://localhost:8787/trend'
   : '/trend';
+// Telegram notify — called DIRECTLY from browser (bypasses ISP server-level blocks)
+const TG_BOT    = '8652104877:AAGXIPJ32v69-5vmDITKusJlciKh1DjSxuQ';
+const TG_CHAT   = '5084168636';
+const TG_API    = `https://api.telegram.org/bot${TG_BOT}/sendMessage`;
+// Also keep server proxy as fallback
+const NOTIFY_PROXY = window.location.hostname === 'localhost' || window.location.protocol === 'file:'
+  ? 'http://localhost:8787/notify_telegram'
+  : '/api/notify_telegram';
+
 const FETCH_INTERVAL_MS = 5000;
 
 // ─── Per-Section Tuning ───────────────────────────────────────────────────────
@@ -101,15 +250,17 @@ const SECTION_CONFIG = {
   },
 };
 
-function cfg() { return SECTION_CONFIG[currentGame] || SECTION_CONFIG.parity; }
+function cfg() {
+  const base = SECTION_CONFIG[currentGame] || SECTION_CONFIG.parity;
+  // Let SLE engine dynamically adapt thresholds based on real performance
+  if (typeof SLE !== 'undefined') return SLE.getAdaptiveConfig(currentGame, base);
+  return base;
+}
 
 // ── Money Management ─────────────────────────────────────────────────────────
 const BASE_STAKE     = 10;
 const BET_LADDER     = [10, 20, 40, 80, 170, 340, 690, 1400];
-const PROFIT_TARGET  = 50;
 const STOP_LOSS      = -2800;
-const COOL_OFF_LOSSES  = 3;
-const COOL_OFF_CANDLES = 2;
 const MAX_SESSION_BETS = 30;
 
 
@@ -124,7 +275,6 @@ function freshSession() {
     profit:                0,
     winStreak:             0,
     lossStreak:            0,
-    coolOffCandles:        0,
     pendingBet:            null,  // { color, stake, placedAtFingerprint }
     currentStake:          null,
     totalTrades:           0,
@@ -236,25 +386,7 @@ function updateSessionUI() {
   if (accuracyEl) accuracyEl.textContent = `${acc}%`;
   if (totalTradesEl) totalTradesEl.textContent = `${ses.totalTrades} trades`;
 
-  // Profit bar
-  const pBar = document.getElementById('profitBar');
-  if (pBar) {
-    const pct = Math.min(100, Math.max(0, (p / PROFIT_TARGET) * 100));
-    pBar.style.width      = pct + '%';
-    pBar.style.background = p >= PROFIT_TARGET ? '#5be49b' : p >= 0 ? '#6cf4a5' : '#ff5c8a';
-  }
-  const pLabel = document.getElementById('profitBarLabel');
-  if (pLabel) pLabel.textContent = `₹${p.toFixed(0)} / ₹${PROFIT_TARGET}`;
-
-  // Cool-off banner
-  if (coolOffBannerEl) {
-    if (ses.coolOffCandles > 0) {
-      coolOffBannerEl.hidden = false;
-      coolOffBannerEl.textContent = `🧘 Cool-Off: Sit out ${ses.coolOffCandles} more candle${ses.coolOffCandles > 1 ? 's' : ''}`;
-    } else {
-      coolOffBannerEl.hidden = true;
-    }
-  }
+  // Profit bar logic removed
 
   // Last result badge
   if (lastResultEl) {
@@ -277,23 +409,14 @@ function updateSessionUI() {
   }
 
   // Session guidance note
-  if (p <= STOP_LOSS) {
-    sessionNote.textContent = `🛑 Stop-loss hit (₹${STOP_LOSS}) — EXIT SESSION NOW`;
-    sessionNote.style.color = '#ff5c8a';
-  } else if (p >= PROFIT_TARGET) {
-    sessionNote.textContent = '🎯 Target hit — Bank it and EXIT!';
-    sessionNote.style.color = '#5be49b';
-  } else if (ses.totalTrades >= MAX_SESSION_BETS) {
+  if (ses.totalTrades >= MAX_SESSION_BETS) {
     sessionNote.textContent = `⚠️ ${MAX_SESSION_BETS} trades done — review session`;
-    sessionNote.style.color = '#f7c94b';
-  } else if (ses.coolOffCandles > 0) {
-    sessionNote.textContent = `🧘 Cooling off — ${ses.coolOffCandles} candle(s) to skip`;
     sessionNote.style.color = '#f7c94b';
   } else if (ses.betIndex >= BET_LADDER.length - 1) {
     sessionNote.textContent = `⚠️ MAX stake ₹${BET_LADDER[BET_LADDER.length - 1]} — WIN or STOP`;
     sessionNote.style.color = '#ff5c8a';
   } else {
-    sessionNote.textContent = `Target: +₹${PROFIT_TARGET} | Stop: ₹${STOP_LOSS}`;
+    sessionNote.textContent = `Session limits: Unlimited Profit & Loss`;
     sessionNote.style.color = '';
   }
 
@@ -397,15 +520,8 @@ function decide(history) {
 
   const ses = S();
 
-// ── GUARD: Session limits ─────────────────────────────────────────────────
-  if (ses.profit >= PROFIT_TARGET)
-    return base('🎯 SESSION COMPLETE', 'Profit target hit', `+₹${ses.profit.toFixed(0)} reached. Walk away!`, 'Start fresh next session');
-  if (ses.profit <= STOP_LOSS)
-    return base('🛑 STOP — Loss limit', `Drawdown ≥ ₹${Math.abs(STOP_LOSS)}`, 'Hard stop-loss hit. Take a 30-min break.', 'Do NOT continue');
-
-  // ── GUARD: Cool-off ───────────────────────────────────────────────────────
-  if (ses.coolOffCandles > 0)
-    return base('🧘 COOLING OFF', `Sit out ${ses.coolOffCandles} candle(s)`, 'Anti-tilt: pause after 3 consecutive losses.', 'Resume after cool-off ends');
+  // ── GUARD: Session limits ─────────────────────────────────────────────────
+  // Infinite session - No auto-stop limits
 
   // ── GUARD: Violet just appeared ───────────────────────────────────────────
   if (cur === 'v')
@@ -429,7 +545,7 @@ function decide(history) {
   if (streak.count >= c.streakReversalMin && cur !== 'v') {
     const opp = cur === 'g' ? 'red' : 'green';
     return mkEntry('ENTRY ★★★', `${streak.count}x ${cur.toUpperCase()} → REVERSAL`,
-      `Rule A [${c.label}]: ${streak.count}+ streak → reversal ~${c.wrA}%. BET ${opp.toUpperCase()}.`, opp, 'VERY_HIGH', c.wrA);
+      `Rule A [${c.label}]: ${streak.count}+ streak → reversal ~${c.wrA}%. BET ${opp.toUpperCase()}.`, opp, 'VERY_HIGH', c.wrA, 'A');
   }
 
   // ━━━━ RULE G ★★★ — VERY HIGH: Volume Bias ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -438,7 +554,7 @@ function decide(history) {
     const col = dominant === 'g' ? 'green' : 'red';
     const cnt = history.slice(-10).filter(x => x !== 'v').filter(x => x === dominant).length;
     return mkEntry('ENTRY ★★★', `Volume Bias: ${col.toUpperCase()} ${cnt}/10 candles`,
-      `Rule G [${c.label}]: ${Math.round(c.volumeBias*100)}%+ ${col.toUpperCase()} bias + last candle confirms.`, col, 'VERY_HIGH', c.wrG);
+      `Rule G [${c.label}]: ${Math.round(c.volumeBias*100)}%+ ${col.toUpperCase()} bias + last candle confirms.`, col, 'VERY_HIGH', c.wrG, 'G');
   }
 
   // ━━━━ RULE F ★★★ — VERY HIGH: Trap Break (GRGR → GG or RGRG → RR) ━━━━━
@@ -446,19 +562,19 @@ function decide(history) {
   if (trapBreak) {
     const col = trapBreak === 'g' ? 'green' : 'red';
     return mkEntry('ENTRY ★★★', `Trap Break → 2x ${col.toUpperCase()}`,
-      `Rule F [${c.label}]: Alternation ended by ${col.toUpperCase()} double — strong momentum!`, col, 'VERY_HIGH', c.wrF);
+      `Rule F [${c.label}]: Alternation ended by ${col.toUpperCase()} double — strong momentum!`, col, 'VERY_HIGH', c.wrF, 'F');
   }
 
   // ━━━━ RULE C ★★★ — VERY HIGH: Confirmed reversal pattern ━━━━━━━━━━━━━━━━
   if (l5.length === 5) {
-    if (l5.join('') === 'gggrr') return mkEntry('ENTRY ★★★', 'GGG→RR Reversal', `Rule C [${c.label}]: Classic reversal. BET RED.`, 'red', 'VERY_HIGH', c.wrC);
-    if (l5.join('') === 'rrrgg') return mkEntry('ENTRY ★★★', 'RRR→GG Reversal', `Rule C [${c.label}]: Classic reversal. BET GREEN.`, 'green', 'VERY_HIGH', c.wrC);
-    if (l5.join('') === 'ggggg') return mkEntry('ENTRY ★★', '5x GREEN → blow-off risk', `Rule C [${c.label}]: Extended run — BET RED.`, 'red', 'HIGH', c.wrC - 12);
-    if (l5.join('') === 'rrrrr') return mkEntry('ENTRY ★★', '5x RED → blow-off risk', `Rule C [${c.label}]: Extended run — BET GREEN.`, 'green', 'HIGH', c.wrC - 12);
+    if (l5.join('') === 'gggrr') return mkEntry('ENTRY ★★★', 'GGG→RR Reversal', `Rule C [${c.label}]: Classic reversal. BET RED.`, 'red', 'VERY_HIGH', c.wrC, 'C');
+    if (l5.join('') === 'rrrgg') return mkEntry('ENTRY ★★★', 'RRR→GG Reversal', `Rule C [${c.label}]: Classic reversal. BET GREEN.`, 'green', 'VERY_HIGH', c.wrC, 'C');
+    if (l5.join('') === 'ggggg') return mkEntry('ENTRY ★★', '5x GREEN → blow-off risk', `Rule C [${c.label}]: Extended run — BET RED.`, 'red', 'HIGH', c.wrC - 12, 'C');
+    if (l5.join('') === 'rrrrr') return mkEntry('ENTRY ★★', '5x RED → blow-off risk', `Rule C [${c.label}]: Extended run — BET GREEN.`, 'green', 'HIGH', c.wrC - 12, 'C');
     if (l5.slice(0, 4).every(x => x === 'g') && l5[4] === 'r')
-      return mkEntry('ENTRY ★★', 'GGGG→R starts', `Rule C2 [${c.label}]: First reversal candle — BET RED.`, 'red', 'HIGH', c.wrC - 13);
+      return mkEntry('ENTRY ★★', 'GGGG→R starts', `Rule C2 [${c.label}]: First reversal candle — BET RED.`, 'red', 'HIGH', c.wrC - 13, 'C');
     if (l5.slice(0, 4).every(x => x === 'r') && l5[4] === 'g')
-      return mkEntry('ENTRY ★★', 'RRRR→G starts', `Rule C2 [${c.label}]: First reversal candle — BET GREEN.`, 'green', 'HIGH', c.wrC - 13);
+      return mkEntry('ENTRY ★★', 'RRRR→G starts', `Rule C2 [${c.label}]: First reversal candle — BET GREEN.`, 'green', 'HIGH', c.wrC - 13, 'C');
   }
 
   // ━━━━ RULE B ★★ — HIGH: Streak continuation ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -468,7 +584,7 @@ function decide(history) {
     const conf = (domCheck === cur) ? 'HIGH' : (streak.count >= c.streakContMax - 1 ? 'MEDIUM' : 'HIGH');
     const wr = domCheck === cur ? c.wrBHigh : c.wrBLow;
     return mkEntry('ENTRY ★★', `${streak.count}x ${cur.toUpperCase()} momentum`,
-      `Rule B [${c.label}]: Streak of ${streak.count}. ${domCheck === cur ? 'Bias confirms ✓' : `Watch reversal at ${c.streakReversalMin}+.`}`, cont, conf, wr);
+      `Rule B [${c.label}]: Streak of ${streak.count}. ${domCheck === cur ? 'Bias confirms ✓' : `Watch reversal at ${c.streakReversalMin}+.`}`, cont, conf, wr, 'B');
   }
 
   // ━━━━ RULE D ★★ — HIGH: Post-violet double confirmation ━━━━━━━━━━━━━━━━━
@@ -477,7 +593,7 @@ function decide(history) {
     const col = l2[1] === 'g' ? 'green' : 'red';
     const bias = getDominantColor(history, 15, c.domBiasD);
     return mkEntry('ENTRY ★★', `Post-violet: ${l2[0].toUpperCase()}${l2[1].toUpperCase()} confirmed`,
-      `Rule D [${c.label}]: Double confirm after violet. ${bias === l2[1] ? 'Bias aligns ✓' : 'No bias.'}`, col, bias === l2[1] ? 'HIGH' : 'MEDIUM', c.wrD);
+      `Rule D [${c.label}]: Double confirm after violet. ${bias === l2[1] ? 'Bias aligns ✓' : 'No bias.'}`, col, bias === l2[1] ? 'HIGH' : 'MEDIUM', c.wrD, 'D');
   }
 
   // ━━━━ RULE E ★ — MEDIUM: Double confirm + bias ━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -486,12 +602,11 @@ function decide(history) {
     const bias = getDominantColor(history, 15, c.domBiasE);
     if (bias === l2[1]) {
       return mkEntry('ENTRY ★', `${col.toUpperCase()}${col.toUpperCase()} + Bias ≥${Math.round(c.domBiasE*100)}%`,
-        `Rule E [${c.label}]: Double confirm + bias support — standard entry.`, col, 'MEDIUM', c.wrE);
+        `Rule E [${c.label}]: Double confirm + bias support — standard entry.`, col, 'MEDIUM', c.wrE, 'E');
     }
-    // Only bet base stake if no bias (ladder at step 0 only)
     if (ses.betIndex === 0) {
       return mkEntry('ENTRY ★', `${col.toUpperCase()}${col.toUpperCase()} (base stake only)`,
-        `Rule E* [${c.label}]: Double confirm, no bias — only entering at ₹${BET_LADDER[0]} base step.`, col, 'MEDIUM', 50);
+        `Rule E* [${c.label}]: Double confirm, no bias — only entering at ₹${BET_LADDER[0]} base step.`, col, 'MEDIUM', 50, 'E');
     }
     return base('NO BET', `⚠️ ${l2[0].toUpperCase()}${l2[1].toUpperCase()} without bias`,
       'No strong bias — stake too high to enter without confirmation.', `Wait for ${c.streakContMin}+ streak or ${Math.round(c.domBiasE*100)}%+ bias`);
@@ -510,14 +625,8 @@ function base(decision, pattern, reason, nextCondition) {
 // ── Minimum win rate for Last 3 Trades Shield ────────────────────────────────
 const SHIELD_MIN_WIN_RATE = 75;
 
-function mkEntry(decision, pattern, reason, color, confidence, winRate = 0) {
-  const ses = S();
-  if (ses.profit >= PROFIT_TARGET)
-    return base('🎯 SESSION COMPLETE', 'Profit target hit', `+₹${ses.profit.toFixed(0)} reached. Walk away!`, 'Start fresh next session');
-  if (ses.profit <= STOP_LOSS)
-    return base('🛑 STOP — Loss limit', `Drawdown ≥ ₹${Math.abs(STOP_LOSS)}`, 'Hard stop-loss hit.', 'Do NOT continue');
-
-  return { decision, pattern, reason, entryColor: color, nextCondition: 'Place bet only if pattern still holds.', confidence, winRate };
+function mkEntry(decision, pattern, reason, color, confidence, winRate = 0, ruleFired = null) {
+  return { decision, pattern, reason, entryColor: color, nextCondition: 'Place bet only if pattern still holds.', confidence, winRate, ruleFired };
 }
 
 // ─── Evaluate & Render Decision ───────────────────────────────────────────────
@@ -528,7 +637,7 @@ function evaluate() {
   // just keep showing the armed state
   if (ses.pendingBet) {
     const box = document.getElementById('decisionBox');
-    box.classList.remove('entry-very-high', 'entry-high', 'entry-medium', 'nobet', 'stop', 'cooloff');
+    box.classList.remove('entry-very-high', 'entry-high', 'entry-medium', 'nobet', 'stop');
     box.classList.add('entry-high');
     decisionText.textContent = '⏳ Bet Armed';
     patternText.textContent  = `${ses.pendingBet.color.toUpperCase()} — ₹${ses.pendingBet.stake}`;
@@ -544,24 +653,64 @@ function evaluate() {
     return;
   }
 
-  const { decision, pattern, reason, entryColor, nextCondition, confidence, winRate } = decide(ses.history);
+  // ── Get rule engine decision ─────────────────────────────────────────────
+  const ruleResult = decide(ses.history);
+
+  // ── Merge with ML engine ──────────────────────────────────────────────────
+  let finalResult = ruleResult;
+  let mlResult    = null;
+
+  if (mlReady && ses.history.length >= 5) {
+    try {
+      finalResult = WingoML.getOptimizedSignal(currentGame, ses.history, ruleResult);
+      mlResult = finalResult;
+    } catch (e) {
+      console.warn('[ML] Prediction error:', e);
+      finalResult = ruleResult;
+    }
+  }
+
+  // ── Self-Learning Engine: enhance signal with pattern memory & guards ─────
+  if (typeof SLE !== 'undefined' && ses.history.length >= 4) {
+    try {
+      finalResult = SLE.enhance(currentGame, ses.history, finalResult);
+    } catch (e) {
+      console.warn('[SLE] Enhance error:', e);
+    }
+  }
+
+  // ── Zero-Loss Shield: ladder-aware composite score gate ────────────────
+  if (typeof ZLS !== 'undefined' && ses.history.length >= 5) {
+    try {
+      finalResult = ZLS.filter(currentGame, ses.history, finalResult, {
+        mlResult:  mlResult,
+        sleData:   finalResult.sleData || null,
+        betIndex:  ses.betIndex,            // ← ladder step for gate selection
+      });
+    } catch (e) {
+      console.warn('[ZLS] Filter error:', e);
+    }
+  }
+
+  // Update ZLS panel
+  updateZLSPanel(finalResult);
+
+  const { decision, pattern, reason, entryColor, nextCondition, confidence, winRate } = finalResult;
 
   decisionText.textContent = decision;
   patternText.textContent  = pattern;
   reasonText.textContent   = reason;
-  nextText.textContent     = nextCondition;
+  nextText.textContent     = nextCondition || '';
 
   // Decision box styling
   const box = document.getElementById('decisionBox');
-  box.classList.remove('entry-very-high', 'entry-high', 'entry-medium', 'nobet', 'stop', 'cooloff');
+  box.classList.remove('entry-very-high', 'entry-high', 'entry-medium', 'nobet', 'stop');
   if (decision.startsWith('ENTRY')) {
     if (confidence === 'VERY_HIGH') box.classList.add('entry-very-high');
     else if (confidence === 'HIGH')  box.classList.add('entry-high');
     else                             box.classList.add('entry-medium');
   } else if (decision.startsWith('🛑') || decision.startsWith('🎯')) {
     box.classList.add('stop');
-  } else if (decision.startsWith('🧘')) {
-    box.classList.add('cooloff');
   } else {
     box.classList.add('nobet');
   }
@@ -578,12 +727,16 @@ function evaluate() {
         MEDIUM:    { text: '★ MEDIUM',       cls: 'conf-medium' },
       };
       const l = labels[confidence] || labels.MEDIUM;
-      // Append win rate to badge text if available
+      const mlTag  = mlResult?.mlOverride ? ' 🧠' : '';
       const wrText = winRate ? ` · ${winRate}% WR` : '';
-      confidenceEl.textContent = l.text + wrText;
+      confidenceEl.textContent = l.text + wrText + mlTag;
       confidenceEl.className   = `confidence-badge ${l.cls}`;
     }
   }
+
+  // Update ML insight panel
+  updateMLInsightPanel(mlResult);
+  updateMLSectionCard();
 
   // Bet box — stake is ALWAYS the full ladder amount
   if (entryColor) {
@@ -598,13 +751,87 @@ function evaluate() {
     betColorEl.style.color = entryColor === 'green' ? '#5be49b' : '#ff5c8a';
 
     if (betNetEl) {
-      const netProfit = stake; // WIN = +stake exactly
+      const netProfit = stake;
       betNetEl.textContent = `Net win: +₹${netProfit}`;
     }
 
     if (confirmBetBtn) {
       confirmBetBtn.disabled    = false;
       confirmBetBtn.textContent = `✅ I placed ₹${stake} on ${entryColor.toUpperCase()}`;
+    }
+
+    // ── AUTO PLACE BET ──────────────────────────────────────
+    if (!ses.pendingBet) {
+      ses.pendingBet = {
+        color:            entryColor,
+        stake:            stake,
+        placedAtRawCount: ses.lastRawCount,
+        mlDecision:       mlResult?.mlDecision || null,
+        historySnapshot:  ses.history.slice(),
+        ruleFired:        finalResult.ruleFired  || null,
+        sleData:          finalResult.sleData    || null,
+        zlsScore:         finalResult.zlsScore   || 0,
+      };
+      ses.lastBetPlaced = {
+        color: entryColor,
+        stake: stake,
+        game:  currentGame.charAt(0).toUpperCase() + currentGame.slice(1),
+        time:  new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+      };
+
+      // ── Build common signal info ──────────────────────────────────────────
+      const stakes     = ['₹10','₹20','₹40','₹80','₹170','₹340','₹690','₹1400'];
+      const stepLabel  = stakes[Math.min(ses.betIndex, 7)];
+      const tierLabel  = ses.betIndex >= 6 ? '🚨 CRITICAL'
+                       : ses.betIndex >= 4 ? '⚠️ HIGH RISK'
+                       : '🎯 SIGNAL';
+      const zlsInfo    = finalResult.zlsScore  ? `ZLS:${finalResult.zlsScore}/100` : '';
+      const confInfo   = finalResult.confidence || '';
+      const mlInfo     = mlResult?.mlConfidence
+                         ? `ML:${(mlResult.mlConfidence*100).toFixed(0)}%` : '';
+      const timeStr    = ses.lastBetPlaced.time;
+
+      // ── Telegram notification (all stakes > ₹80) ─────────────────────────
+      if (stake > 80) {
+        let tgLines;
+        if (ses.betIndex >= 4) {
+          // Urgent format for high-stake
+          tgLines = [
+            `${tierLabel} WINGO ALERT 🔔`,
+            `━━━━━━━━━━━━━━━━━━━`,
+            `📍 Section: ${currentGame.toUpperCase()}`,
+            `📶 Step ${ses.betIndex+1}/8 — Stake: ${stepLabel}`,
+            `🎨 Bet Color: ${entryColor.toUpperCase()}`,
+            `📊 ${confInfo} | ${mlInfo} | ${zlsInfo}`,
+            `📌 ${finalResult.pattern?.slice(0,55) || ''}`,
+            `⏰ ${timeStr}`,
+            `━━━━━━━━━━━━━━━━━━━`,
+            `⚡ Place bet NOW — next candle incoming!`,
+          ];
+        } else {
+          tgLines = [
+            `🎯 SIGNAL — ${currentGame.toUpperCase()}`,
+            `Stake: ${stepLabel} on ${entryColor.toUpperCase()}`,
+            `${confInfo} | ${mlInfo} | ${zlsInfo}`,
+            `⏰ ${timeStr}`,
+          ];
+        }
+        const tgText = tgLines.join('\n');
+        // Send directly from browser → Telegram API (bypasses ISP server blocks)
+        fetch(TG_API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: TG_CHAT, text: tgText }),
+        })
+        .then(r => r.json())
+        .then(d => { if (!d.ok) console.warn('[TG] Send failed:', d.description); else console.log('[TG] ✅ Sent'); })
+        .catch(e => {
+          console.warn('[TG] Direct failed, trying server proxy:', e.message);
+          fetch(`${NOTIFY_PROXY}?text=${encodeURIComponent(tgText)}`).catch(console.error);
+        });
+      }
+
+      setTimeout(() => evaluate(), 0);
     }
   } else {
     betBox.hidden = true;
@@ -652,7 +879,7 @@ async function fetchTrend() {
       ses.lastRawCount         = rawCount;
       ses.lastHistoryFingerprint = newFingerprint;
 
-      // ── Auto-settle pending bet (runs FIRST — even during cool-off)
+      // ── Auto-settle pending bet (runs FIRST)
       if (newCandle && ses.pendingBet) {
         const pb           = ses.pendingBet;
         ses.pendingBet     = null;
@@ -662,15 +889,8 @@ async function fetchTrend() {
         const outcomeColor = outcome === 'g' ? 'green' : outcome === 'r' ? 'red' : 'violet';
         const isViolet     = outcomeColor === 'violet';
         const win          = !isViolet && outcomeColor === pb.color;
-        applyResult(win, pb.stake, isViolet);
+        applyResult(win, pb.stake, isViolet, pb); // pass pb for ML learning
         renderHistory();
-      }
-      // ── Cool-off countdown tick (only when no pending bet)
-      else if (ses.coolOffCandles > 0 && newCandle) {
-        ses.coolOffCandles -= 1;
-        renderHistory();
-        updateSessionUI();
-        evaluate();
       }
       else {
         renderHistory();
@@ -729,7 +949,7 @@ function addColor(c) {
     ses.history.push(c);
     if (ses.history.length > 50) ses.history.shift();
     renderHistory();
-    applyResult(win, pb.stake, isViolet);
+    applyResult(win, pb.stake, isViolet, pb); // pass pb for ML learning
     return;
   }
   ses.history.push(c);
@@ -739,13 +959,26 @@ function addColor(c) {
 }
 
 // ─── Apply Result ─────────────────────────────────────────────────────────────
-function applyResult(isWin, stakeOverride = null, isViolet = false) {
+function applyResult(isWin, stakeOverride = null, isViolet = false, pendingBetSnapshot = null) {
   const ses          = S();
   const stake        = Number(stakeOverride ?? ses.currentStake ?? BET_LADDER[ses.betIndex]) || 0;
   const profitBefore = ses.profit;
 
+  // Capture training data from snapshot
+  const mlDecision      = pendingBetSnapshot?.mlDecision      || null;
+  const historySnapshot = pendingBetSnapshot?.historySnapshot || ses.history.slice();
+  const ruleFired       = pendingBetSnapshot?.ruleFired       || null;
+  const betColor        = pendingBetSnapshot?.color           || (ses.lastBetPlaced?.color) || null;
+
   ses.totalTrades += 1;
   ses.pendingBet   = null;   // always clear pending once resolved
+
+  if (!ses.recentTrades) ses.recentTrades = [];
+  const betInfo = ses.lastBetPlaced 
+    ? `₹${ses.lastBetPlaced.stake} ${ses.lastBetPlaced.color.toUpperCase()} -> ${isWin ? '✅ WIN' : '❌ LOSS'}` 
+    : `₹${stake} -> ${isWin ? '✅ WIN' : '❌ LOSS'}`;
+  ses.recentTrades.push(betInfo);
+  if (ses.recentTrades.length > 4) ses.recentTrades.shift();
 
   if (isWin) {
     ses.profit           += stake;        // ₹10 bet WIN → profit +₹10
@@ -756,7 +989,6 @@ function applyResult(isWin, stakeOverride = null, isViolet = false) {
     ses.successfulTrades += 1;
     ses.betIndex          = 0;            // ✨ reset ladder to ₹10
     ses.currentStake      = null;
-    ses.coolOffCandles    = 0;
   } else {
     // LOSS (includes violet outcome — violet always = loss)
     ses.profit           -= stake;        // deduct stake
@@ -765,15 +997,61 @@ function applyResult(isWin, stakeOverride = null, isViolet = false) {
     ses.winStreak         = 0;
     ses.lossStreak       += 1;
     if (ses.betIndex < BET_LADDER.length - 1) ses.betIndex += 1;  // advance ladder
-    if (ses.consecutiveLosses >= COOL_OFF_LOSSES) {
-      ses.coolOffCandles = COOL_OFF_CANDLES;
+
+    if (stake === 80) {
+      const tradesLog = ses.recentTrades.join('\n');
+      const text = `🚨 ALERT: Wingo Ladder Loss!\nSection: ${currentGame.toUpperCase()}\nStake: ₹80\nTime: ${new Date().toLocaleTimeString('en-IN')}\n\n📉 Last 4 Trades:\n${tradesLog}`;
+      fetch(TG_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: TG_CHAT, text }),
+      })
+      .then(r => r.json())
+      .then(d => { if (!d.ok) console.warn('[TG] Loss notify failed:', d.description); })
+      .catch(e => fetch(`${NOTIFY_PROXY}?text=${encodeURIComponent(text)}`).catch(console.error));
     }
   }
 
   const netChange = Math.round(ses.profit - profitBefore);
-  const resultLabel = isViolet ? 'violet' : (isWin ? 'win' : 'loss');
   ses.lastResult  = { win: isWin, netChange, stake, isViolet };
   showResultToast(isWin, netChange, isViolet);
+
+  // ── TF.js ML: Learn from this trade ───────────────────────────────────────
+  if (mlReady && mlDecision && historySnapshot.length > 0) {
+    const outcome = isViolet ? 'violet' : (isWin ? 'win' : 'loss');
+    WingoML.learnFromTrade(currentGame, historySnapshot, mlDecision, outcome, isViolet)
+      .catch(e => console.warn('[ML] Learn error:', e));
+  }
+
+  // ── Self-Learning Engine: Learn from this trade ───────────────────────────
+  if (typeof SLE !== 'undefined' && betColor && historySnapshot.length > 0) {
+    SLE.learn(currentGame, {
+      history:    historySnapshot,
+      ruleFired:  ruleFired,
+      betColor:   betColor,
+      isWin:      isWin,
+      isViolet:   isViolet,
+      stake:      stake,
+    });
+    updateSLEDashboard();
+  }
+
+  // ── Zero-Loss Shield: Record result ────────────────────────────────────
+  if (typeof ZLS !== 'undefined' && betColor) {
+    // NOTE: capture betIndex BEFORE applying win/loss (it changes in the block above)
+    const capturedBetIndex = pendingBetSnapshot?.zlsScore !== undefined
+      ? (BET_LADDER.indexOf(stake))  // recover step from stake
+      : ses.betIndex;
+    ZLS.record(currentGame, {
+      history:   historySnapshot,
+      betColor:  betColor,
+      isWin:     isWin,
+      isViolet:  isViolet,
+      stake:     stake,
+      betIndex:  Math.max(0, BET_LADDER.indexOf(Number(stake))),
+    });
+    updateZLSPanel(null);
+  }
 
   updateSessionUI();
   evaluate();
@@ -807,7 +1085,12 @@ function switchGame(game) {
   evaluate();
   updateSessionUI();
   startAutoFetch();
+  // Refresh SLE & ML dashboards for the newly selected section
+  updateSLEDashboard();
+  updateMLSectionCard();
+  updateZLSPanel(null);
 }
+
 
 // ─── Events ───────────────────────────────────────────────────────────────────
 document.querySelectorAll('.color-btn').forEach(btn => {
@@ -860,8 +1143,314 @@ if (confirmBetBtn) {
   });
 }
 
+// ─── ZLS Panel UI updater ────────────────────────────────────────────────────
+function updateZLSPanel(finalResult) {
+  if (typeof ZLS === 'undefined') return;
+  const stats = ZLS.getStats(currentGame);
+  const ses   = S();
+  const step  = ses.betIndex;
+  const cfg   = finalResult?.zlsCfg || { gate: 62 + step * 5, label: `Step ${step+1}` };
+
+  // Current ladder step indicator
+  const stepEl = document.getElementById('zlsCurrentStep');
+  if (stepEl) {
+    const stake = BET_LADDER[step] || 10;
+    const isHighStake = step >= 4;
+    stepEl.textContent = `Step ${step+1}: ₹${stake} ${isHighStake ? '🚨 HIGH RISK' : ''}`;
+    stepEl.style.color = step >= 6 ? '#ff5c8a' : step >= 4 ? '#f9d66c' : '#5be49b';
+  }
+
+  // Score bar
+  const scoreEl = document.getElementById('zlsScore');
+  const barEl   = document.getElementById('zlsScoreBar');
+  const gateEl  = document.getElementById('zlsGate');
+  const sc      = finalResult?.zlsScore ?? stats.lastScore ?? 0;
+  const gate    = finalResult?.zlsGate  ?? stats.lastGate  ?? 62;
+  if (scoreEl) scoreEl.textContent = sc;
+  if (gateEl)  gateEl.textContent  = gate;
+  if (barEl) {
+    barEl.style.width      = `${Math.min(100, sc)}%`;
+    barEl.style.background = sc >= gate ? '#5be49b' : sc >= gate * 0.88 ? '#f9d66c' : '#ff5c8a';
+  }
+
+  // Last 4 results
+  const last4El = document.getElementById('zlsLast4');
+  if (last4El) {
+    last4El.textContent = stats.last4Results || '— — — —';
+    last4El.style.color = stats.recentLosses === 0 ? '#5be49b' : stats.recentLosses === 1 ? '#f9d66c' : '#ff5c8a';
+  }
+
+  // Status chip
+  const statusEl = document.getElementById('zlsStatus');
+  if (statusEl) {
+    if (stats.recentLosses >= 2) {
+      statusEl.textContent = '🛑 Recovery Mode';
+      statusEl.className   = 'zls-chip zls-blocked';
+    } else if (step >= 6) {
+      statusEl.textContent = `🚨 ₹${BET_LADDER[step]} CRITICAL — Elite only`;
+      statusEl.className   = 'zls-chip zls-blocked';
+    } else if (step >= 4) {
+      statusEl.textContent = `⚠️ ₹${BET_LADDER[step]} HIGH RISK — Score ≥${gate}`;
+      statusEl.className   = 'zls-chip zls-caution';
+    } else if (stats.recentLosses === 1) {
+      statusEl.textContent = `⚠️ Caution — Gate raised to ${gate}`;
+      statusEl.className   = 'zls-chip zls-caution';
+    } else if (stats.consecutiveWins >= 4) {
+      statusEl.textContent = `🏆 ${stats.consecutiveWins} Wins in a row!`;
+      statusEl.className   = 'zls-chip zls-hot';
+    } else {
+      statusEl.textContent = `🛡️ Active [Gate: ${gate}]`;
+      statusEl.className   = 'zls-chip zls-ok';
+    }
+  }
+
+  // Overall win rate
+  const wrEl = document.getElementById('zlsWinRate');
+  if (wrEl && stats.winRate !== null) {
+    wrEl.textContent = `${(stats.winRate*100).toFixed(0)}%`;
+    wrEl.style.color = stats.winRate >= 0.75 ? '#5be49b' : stats.winRate >= 0.60 ? '#f9d66c' : '#ff5c8a';
+  }
+
+  // High-stake win rate (steps 4-7)
+  const hsEl = document.getElementById('zlsHighStakeWR');
+  if (hsEl) {
+    if (stats.highStakeBets > 0) {
+      const hsWR = (stats.highStakeWinRate * 100).toFixed(0);
+      hsEl.textContent = `${hsWR}% (${stats.highStakeBets} bets)`;
+      hsEl.style.color = stats.highStakeWinRate >= 0.80 ? '#5be49b' : stats.highStakeWinRate >= 0.60 ? '#f9d66c' : '#ff5c8a';
+    } else {
+      hsEl.textContent = 'No high-stake bets yet';
+      hsEl.style.color = 'var(--muted)';
+    }
+  }
+
+  // Advice
+  const adviceEl = document.getElementById('zlsAdvice');
+  if (adviceEl) {
+    const showAdvice = finalResult?.zlsAdvice || (finalResult?.zlsApproved ? `✅ Approved! Score:${finalResult.zlsScore}/100 — ${cfg.label}` : null);
+    if (showAdvice) {
+      adviceEl.textContent = showAdvice;
+      adviceEl.parentElement.style.display = 'block';
+    } else {
+      adviceEl.parentElement.style.display = 'none';
+    }
+  }
+
+  // Cooldowns
+  const cdEl = document.getElementById('zlsCooldowns');
+  if (cdEl) {
+    cdEl.textContent = stats.cooldownCount > 0
+      ? `⏳ ${stats.cooldownCount} pattern(s) on cooldown after loss`
+      : '✅ No active cooldowns';
+    cdEl.style.color = stats.cooldownCount > 0 ? '#f9d66c' : '#9bb1d0';
+  }
+}
+
+// ─── SLE Dashboard UI updater ─────────────────────────────────────────────────
+function updateSLEDashboard() {
+  if (typeof SLE === 'undefined') return;
+  const data = SLE.get(currentGame)?.getSLEData();
+  if (!data) return;
+
+  // Total learned
+  const learnedEl = document.getElementById('sleTotalLearned');
+  if (learnedEl) learnedEl.textContent = data.totalLearned || 0;
+
+  // Recent win rate
+  const wrEl = document.getElementById('sleRecentWR');
+  if (wrEl) {
+    if (data.recentWinRate !== null) {
+      const pct = (data.recentWinRate * 100).toFixed(0);
+      wrEl.textContent  = `${pct}%`;
+      wrEl.style.color  = data.recentWinRate >= 0.60 ? '#5be49b' : data.recentWinRate >= 0.45 ? '#f9d66c' : '#ff5c8a';
+    } else {
+      wrEl.textContent = '—';
+    }
+  }
+
+  // New rules discovered
+  const rulesEl = document.getElementById('sleNewRules');
+  if (rulesEl) rulesEl.textContent = data.newRulesFound || 0;
+
+  // Loss traps
+  const trapsEl = document.getElementById('sleTraps');
+  if (trapsEl) trapsEl.textContent = data.trapsFound || 0;
+
+  // Status
+  const statusEl = document.getElementById('sleStatus');
+  if (statusEl) {
+    if (data.isPaused) {
+      statusEl.textContent = `🧊 Paused (${data.pauseRoundsLeft} rounds)`;
+      statusEl.className   = 'sle-status sle-paused';
+    } else if (data.hotStreak >= 3) {
+      statusEl.textContent = `🔥 Hot streak (${data.hotStreak}W)`;
+      statusEl.className   = 'sle-status sle-hot';
+    } else if (data.suppressedRules.length > 0) {
+      statusEl.textContent = `⚠️ Rules suppressed: ${data.suppressedRules.join(', ')}`;
+      statusEl.className   = 'sle-status sle-warn';
+    } else if (data.totalLearned < 5) {
+      statusEl.textContent = '🌱 Warming up...';
+      statusEl.className   = 'sle-status sle-learning';
+    } else {
+      statusEl.textContent = '✅ Active & learning';
+      statusEl.className   = 'sle-status sle-active';
+    }
+  }
+
+  // Rule performance table
+  const ruleTableEl = document.getElementById('sleRuleTable');
+  if (ruleTableEl && data.ruleStats) {
+    ruleTableEl.innerHTML = Object.entries(data.ruleStats).map(([ruleId, rs]) => {
+      if (rs.total === 0) return '';
+      const wr  = (rs.wins / rs.total * 100).toFixed(0);
+      const cls = rs.suppressed ? 'sle-rule-suppressed' : wr >= 60 ? 'sle-rule-good' : wr >= 45 ? 'sle-rule-ok' : 'sle-rule-bad';
+      const icon = rs.suppressed ? '🚫' : wr >= 60 ? '✅' : wr >= 45 ? '⚡' : '❌';
+      return `<div class="sle-rule-row ${cls}">
+        <span class="sle-rule-id">${icon} Rule ${ruleId}</span>
+        <span class="sle-rule-wr">${wr}% WR</span>
+        <span class="sle-rule-trades">${rs.wins}W/${rs.total - rs.wins}L</span>
+      </div>`;
+    }).join('');
+  }
+
+  // Adaptive config hints
+  const adaptEl = document.getElementById('sleAdaptiveHints');
+  if (adaptEl && Object.keys(data.adaptiveConfig).length > 0) {
+    const hints = Object.entries(data.adaptiveConfig).map(([k, v]) =>
+      `<span class="sle-adapt-chip">${k}: ${typeof v === 'number' ? v.toFixed ? v.toFixed(2) : v : v}</span>`
+    ).join('');
+    adaptEl.innerHTML = hints;
+    adaptEl.parentElement.style.display = 'block';
+  } else if (adaptEl) {
+    adaptEl.parentElement.style.display = 'none';
+  }
+
+  // Patterns count
+  const patsEl = document.getElementById('slePatternCount');
+  if (patsEl) patsEl.textContent = `${data.patternCount} patterns | ${data.dynamicRuleCount} auto-rules`;
+}
+
+// ─── Reset ML Model for current section ──────────────────────────────────────
+const resetMLBtn = document.getElementById('resetMLModel');
+if (resetMLBtn) {
+  resetMLBtn.addEventListener('click', () => {
+    if (!mlReady) return;
+    if (confirm(`Reset ML model for ${currentGame.toUpperCase()}? This clears learned weights for this section.`)) {
+      WingoML.resetSection(currentGame);
+      updateMLSectionCard();
+      updateMLStats(currentGame, WingoML.getStats(currentGame));
+      alert(`🧠 ML model for ${currentGame.toUpperCase()} has been reset. Starting fresh learning.`);
+    }
+  });
+}
+
+// ─── Reset SLE for current section ───────────────────────────────────────────
+const resetSLEBtn = document.getElementById('resetSLE');
+if (resetSLEBtn) {
+  resetSLEBtn.addEventListener('click', () => {
+    if (confirm(`Reset self-learning memory for ${currentGame.toUpperCase()}? Pattern memory, rule stats, and discovered rules will be cleared.`)) {
+      if (typeof SLE !== 'undefined') SLE.resetSection(currentGame);
+      updateSLEDashboard();
+      alert(`🌱 Self-learning reset for ${currentGame.toUpperCase()}. Starting fresh.`);
+    }
+  });
+}
+
+// ─── Reset ZLS for current section ──────────────────────────────────────────
+const resetZLSBtn = document.getElementById('resetZLS');
+if (resetZLSBtn) {
+  resetZLSBtn.addEventListener('click', () => {
+    if (confirm(`Reset Zero-Loss Shield memory for ${currentGame.toUpperCase()}? Last-4 history and cooldowns will reset.`)) {
+      if (typeof ZLS !== 'undefined') ZLS.resetSection(currentGame);
+      updateZLSPanel(null);
+      alert(`🛡️ ZLS reset for ${currentGame.toUpperCase()}. Shield restarted fresh.`);
+    }
+  });
+}
+
 // ─── Init ─────────────────────────────────────────────────────────────────────
 renderHistory();
 evaluate();
 updateSessionUI();
 startAutoFetch();
+// Start ML engine initialization (async, non-blocking)
+initML();
+// Initial SLE dashboard render
+if (typeof SLE !== 'undefined') {
+  SLE.onUpdate = (section) => { if (section === currentGame) updateSLEDashboard(); };
+  updateSLEDashboard();
+}
+// Initial ZLS render
+if (typeof ZLS !== 'undefined') {
+  ZLS.onUpdate = (section) => { if (section === currentGame) updateZLSPanel(null); };
+  updateZLSPanel(null);
+}
+
+
+// =============================================================================
+// IMPROVEMENTS MODULE WIRING (All 15 features)
+// =============================================================================
+if (typeof IMP !== 'undefined') {
+  IMP.init();
+
+  // Patch renderHistory to update candle circles, bias, choppiness
+  const _imp_origRH = renderHistory;
+  window.renderHistory = function() {
+    _imp_origRH.apply(this, arguments);
+    try { const h = S().history; IMP.renderCandleCircles(h); IMP.updateBiasBar(h); IMP.updateChoppiness(h); } catch(e) {}
+  };
+
+  // Patch evaluate to update gauge + countdown + candle circles
+  const _imp_origEval = evaluate;
+  window.evaluate = function() {
+    _imp_origEval.apply(this, arguments);
+    try {
+      const stats = typeof ZLS !== 'undefined' ? ZLS.getStats(currentGame) : {};
+      IMP.updateGauge(stats.lastScore || 0, stats.lastGate || 62);
+      IMP.updateSectionScore(currentGame, stats.lastScore || 0);
+      IMP.startCountdown();
+      const h = S().history;
+      IMP.renderCandleCircles(h); IMP.updateBiasBar(h); IMP.updateChoppiness(h);
+    } catch(e) {}
+  };
+
+  // Patch updateZLSPanel to update gauge + toast + sound on signal
+  const _imp_origZLS = updateZLSPanel;
+  window.updateZLSPanel = function(finalResult) {
+    _imp_origZLS.apply(this, arguments);
+    try {
+      const sc   = finalResult?.zlsScore ?? (typeof ZLS !== 'undefined' ? ZLS.getStats(currentGame).lastScore : 0) ?? 0;
+      const gate = finalResult?.zlsGate  ?? (typeof ZLS !== 'undefined' ? ZLS.getStats(currentGame).lastGate  : 62) ?? 62;
+      IMP.updateGauge(sc, gate);
+      IMP.updateSectionScore(currentGame, sc);
+      if (finalResult?.zlsApproved && S().betIndex >= 4) {
+        const stakes = ['Rs10','Rs20','Rs40','Rs80','Rs170','Rs340','Rs690','Rs1400'];
+        const sl = stakes[Math.min(S().betIndex,7)];
+        const cl = (finalResult.entryColor || '').toUpperCase();
+        IMP.toast(sl + ' Signal: BET ' + cl + ' (ZLS:' + sc + ')', S().betIndex >= 6 ? 'warn' : 'signal', 5000);
+        IMP.soundHighStake();
+        IMP.sendPush('Wingo Alert ' + sl, 'BET ' + cl + ' | ' + currentGame.toUpperCase(), S().betIndex >= 6);
+      }
+    } catch(e) {}
+  };
+
+  // Patch updateSessionUI to update win rate chart
+  const _imp_origSUI = updateSessionUI;
+  window.updateSessionUI = function() {
+    _imp_origSUI.apply(this, arguments);
+    try { const ses = S(); if (ses.bets > 0) IMP.updateWinRateChart((ses.wins / ses.bets) * 100); } catch(e) {}
+  };
+
+  // Section switch refresh
+  document.getElementById('gameSelect')?.addEventListener('change', () => {
+    try { const h = S().history; IMP.renderCandleCircles(h); IMP.updateBiasBar(h); IMP.updateChoppiness(h); } catch(e) {}
+  });
+
+  // Bet confirmed: sound + toast
+  document.getElementById('confirmBet')?.addEventListener('click', () => {
+    IMP.soundSignal();
+    IMP.toast('Bet placed — waiting for result...', 'info', 2500);
+  }, { capture: true });
+
+  console.log('[IMP] All 15 improvements wired into main.js');
+}

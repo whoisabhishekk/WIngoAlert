@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: wingo-predictor
+    runtime: node
+    plan: free
+    buildCommand: echo "No build needed"
+    startCommand: node server.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        fromService:
+          type: web
+          name: wingo-predictor
+          envVarKey: PORT
+      - key: TELEGRAM_BOT_TOKEN
+        value: 8652104877:AAGXIPJ32v69-5vmDITKusJlciKh1DjSxuQ
+      - key: TELEGRAM_CHAT_ID
+        value: "5084168636"
+    healthCheckPath: /
+    autoDeploy: true

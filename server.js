@@ -138,7 +138,30 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // ── Static files  →  index.html / main.js / style.css ────────────────────
+  // ── /notify_telegram (and /api/notify_telegram) → Telegram notification ────
+  if ((parsedUrl.pathname === '/notify_telegram' || parsedUrl.pathname === '/api/notify_telegram') && req.method === 'GET') {
+    res.setHeader('Content-Type', 'application/json');
+    const text  = parsedUrl.searchParams.get('text') || 'Alert';
+    
+    const botToken = process.env.TELEGRAM_BOT_TOKEN || '8652104877:AAGXIPJ32v69-5vmDITKusJlciKh1DjSxuQ';
+    const chatId   = process.env.TELEGRAM_CHAT_ID   || '5084168636'; // Replace with your @userinfobot ID
+
+    const url = `https://api.telegram.org/bot${botToken}/sendMessage?chat_id=${chatId}&text=${encodeURIComponent(text)}`;
+
+    https.get(url, (tgRes) => {
+      let body = '';
+      tgRes.on('data', (d) => body += d);
+      tgRes.on('end', () => {
+         res.writeHead(200);
+         res.end(JSON.stringify({ success: true, api_response: body }));
+      });
+    }).on('error', (err) => {
+       res.writeHead(500);
+       res.end(JSON.stringify({ error: err.message }));
+    });
+    return;
+  }
+
   let pathname = parsedUrl.pathname === '/' ? '/index.html' : parsedUrl.pathname;
   const filePath = path.join(__dirname, pathname);
 
