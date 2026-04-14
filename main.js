@@ -173,14 +173,23 @@ function updateMLInsightPanel(mlResult) {
 const TREND_PROXY = window.location.hostname === 'localhost' || window.location.protocol === 'file:'
   ? 'http://localhost:8787/trend'
   : '/trend';
-// Telegram notify — called DIRECTLY from browser (bypasses ISP server-level blocks)
-const TG_BOT    = '8652104877:AAGXIPJ32v69-5vmDITKusJlciKh1DjSxuQ';
-const TG_CHAT   = '5084168636';
-const TG_API    = `https://api.telegram.org/bot${TG_BOT}/sendMessage`;
-// Also keep server proxy as fallback
+// Telegram notify — always via backend proxy so secrets stay server-side
 const NOTIFY_PROXY = window.location.hostname === 'localhost' || window.location.protocol === 'file:'
   ? 'http://localhost:8787/notify_telegram'
   : '/api/notify_telegram';
+
+function sendTelegram(text) {
+  return fetch(`${NOTIFY_PROXY}?text=${encodeURIComponent(text)}`)
+    .then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json().catch(() => ({}));
+    })
+    .then(() => true)
+    .catch((err) => {
+      console.warn('[TG] Send failed:', err.message);
+      return false;
+    });
+}
 
 const FETCH_INTERVAL_MS = 5000;
 
@@ -281,6 +290,8 @@ function freshSession() {
     successfulTrades:      0,
     lastResult:            null,
     lastRawCount:          0,
+    step8Losses:           0,    // 🔴 Count of ₹1400 (Step 8) losses
+    step8LastLossTime:     null, // time of last ₹1400 loss
     // ✅ Fingerprint of last 8 candles — reliable new-candle detection
     // rawCount is BROKEN because API always returns fixed-size window (e.g., 50 items)
     // so rawCount never changes. Fingerprint changes whenever history content changes.
@@ -315,7 +326,7 @@ function showResultToast(isWin, netChange, isViolet = false) {
   toast.innerHTML = isViolet
     ? `🟣 VIOLET &nbsp;<strong>-₹${Math.abs(netChange)}</strong>&nbsp; — Violet = Loss! Next: ₹${BET_LADDER[S().betIndex]}`
     : isWin
-      ? `✅ WIN &nbsp;<strong>+₹${netChange}</strong>&nbsp; — Ladder reset to ₹${BET_LADDER[0]}`
+      ? `✅ WIN &nbsp;<strong>+₹${netChange}</strong>&nbsp; — 🔄 Ladder reset to ₹${BET_LADDER[0]}`
       : `❌ LOSS &nbsp;<strong>-₹${Math.abs(netChange)}</strong>&nbsp; — Next stake: ₹${BET_LADDER[S().betIndex]}`;
   document.body.appendChild(toast);
 
@@ -378,6 +389,14 @@ function updateSessionUI() {
   // Next stake = always FULL ladder amount (no confidence modifier here)
   nextStakeEl.textContent = `₹${BET_LADDER[ses.betIndex]}`;
 
+  // Step 8 (₹1400) loss counter
+  const s8el  = document.getElementById('step8LossCount');
+  const s8sub = document.getElementById('step8LossSub');
+  if (s8el)  s8el.textContent  = ses.step8Losses || 0;
+  if (s8sub) s8sub.textContent = ses.step8LastLossTime ? `Last: ${ses.step8LastLossTime}` : '—';
+  if (s8el)  s8el.style.color  = (ses.step8Losses || 0) >= 3 ? '#ff2255' : '#ff5c8a';
+
+
   // W/L + accuracy
   const acc = ses.totalTrades > 0
     ? Math.round((ses.successfulTrades / ses.totalTrades) * 100) : 0;
@@ -396,7 +415,7 @@ function updateSessionUI() {
     } else {
       lastResultEl.hidden = false;
       if (lr.win) {
-        lastResultEl.textContent = `✅ Last: WIN +₹${lr.netChange} — Ladder → ₹${BET_LADDER[0]}`;
+        lastResultEl.textContent = `✅ Last: WIN +₹${lr.netChange} — 🔄 Ladder reset to ₹${BET_LADDER[0]}`;
         lastResultEl.className = 'last-result last-win';
       } else if (lr.isViolet) {
         lastResultEl.textContent = `🟣 Last: VIOLET = LOSS -₹${Math.abs(lr.netChange)} — Next stake ₹${BET_LADDER[ses.betIndex]}`;
@@ -817,17 +836,8 @@ function evaluate() {
           ];
         }
         const tgText = tgLines.join('\n');
-        // Send directly from browser → Telegram API (bypasses ISP server blocks)
-        fetch(TG_API, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ chat_id: TG_CHAT, text: tgText }),
-        })
-        .then(r => r.json())
-        .then(d => { if (!d.ok) console.warn('[TG] Send failed:', d.description); else console.log('[TG] ✅ Sent'); })
-        .catch(e => {
-          console.warn('[TG] Direct failed, trying server proxy:', e.message);
-          fetch(`${NOTIFY_PROXY}?text=${encodeURIComponent(tgText)}`).catch(console.error);
+        sendTelegram(tgText).then((ok) => {
+          if (!ok) console.warn('[TG] Send failed');
         });
       }
 
@@ -981,13 +991,13 @@ function applyResult(isWin, stakeOverride = null, isViolet = false, pendingBetSn
   if (ses.recentTrades.length > 4) ses.recentTrades.shift();
 
   if (isWin) {
-    ses.profit           += stake;        // ₹10 bet WIN → profit +₹10
+    ses.profit           += stake;        // WIN → profit +stake
     ses.consecutiveWins  += 1;
     ses.consecutiveLosses = 0;
     ses.winStreak        += 1;
     ses.lossStreak        = 0;
     ses.successfulTrades += 1;
-    ses.betIndex          = 0;            // ✨ reset ladder to ₹10
+    ses.betIndex          = 0;            // ✅ WIN → reset ladder to ₹10
     ses.currentStake      = null;
   } else {
     // LOSS (includes violet outcome — violet always = loss)
@@ -996,19 +1006,29 @@ function applyResult(isWin, stakeOverride = null, isViolet = false, pendingBetSn
     ses.consecutiveWins   = 0;
     ses.winStreak         = 0;
     ses.lossStreak       += 1;
-    if (ses.betIndex < BET_LADDER.length - 1) ses.betIndex += 1;  // advance ladder
+    if (ses.betIndex < BET_LADDER.length - 1) ses.betIndex += 1;  // LOSS → advance ladder
+
+    // Track Step 8 (₹1400) losses
+    if (stake === 1400) {
+      ses.step8Losses = (ses.step8Losses || 0) + 1;
+      ses.step8LastLossTime = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+      const el  = document.getElementById('step8LossCount');
+      const sub = document.getElementById('step8LossSub');
+      if (el)  el.textContent  = ses.step8Losses;
+      if (sub) sub.textContent = `Last: ${ses.step8LastLossTime}`;
+      // Urgent toast
+      if (typeof IMP !== 'undefined') {
+        IMP.toast(`🚨 Step 8 (₹1400) LOSS! Total: ${ses.step8Losses}`, 'loss', 6000);
+        IMP.soundLoss();
+      }
+    }
 
     if (stake === 80) {
       const tradesLog = ses.recentTrades.join('\n');
       const text = `🚨 ALERT: Wingo Ladder Loss!\nSection: ${currentGame.toUpperCase()}\nStake: ₹80\nTime: ${new Date().toLocaleTimeString('en-IN')}\n\n📉 Last 4 Trades:\n${tradesLog}`;
-      fetch(TG_API, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: TG_CHAT, text }),
-      })
-      .then(r => r.json())
-      .then(d => { if (!d.ok) console.warn('[TG] Loss notify failed:', d.description); })
-      .catch(e => fetch(`${NOTIFY_PROXY}?text=${encodeURIComponent(text)}`).catch(console.error));
+      sendTelegram(text).then((ok) => {
+        if (!ok) console.warn('[TG] Loss notify failed');
+      });
     }
   }
 

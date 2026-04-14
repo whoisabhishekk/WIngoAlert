@@ -15,8 +15,8 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  const botToken = process.env.TELEGRAM_BOT_TOKEN || '8652104877:AAGXIPJ32v69-5vmDITKusJlciKh1DjSxuQ';
-  const chatId   = process.env.TELEGRAM_CHAT_ID   || '5084168636';
+  const botToken = process.env.TELEGRAM_BOT_TOKEN;
+  const chatId   = process.env.TELEGRAM_CHAT_ID;
   const text     = req.query.text || 'Alert';
 
   if (!botToken || !chatId) {

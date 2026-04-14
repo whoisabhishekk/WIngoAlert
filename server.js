@@ -138,13 +138,42 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // ── /raw  →  full raw periods data (for cracker tool) ────────────────────
+  if (parsedUrl.pathname === '/raw' && req.method === 'GET') {
+    res.setHeader('Content-Type', 'application/json');
+    const game     = parsedUrl.searchParams.get('game') || 'parity';
+    const category = CATEGORY_MAP[game] || 'P';
+
+    try {
+      const { ok, status, json } = await fetchUpstream(category);
+      if (!ok) { res.writeHead(502); res.end(JSON.stringify({ error: 'upstream-non-200' })); return; }
+      res.writeHead(200);
+      res.end(JSON.stringify({
+        next_period: json.next_period,
+        periods:     json.periods || [],
+        game,
+        category,
+      }));
+    } catch (err) {
+      res.writeHead(500);
+      res.end(JSON.stringify({ error: err.message || 'proxy-error' }));
+    }
+    return;
+  }
+
   // ── /notify_telegram (and /api/notify_telegram) → Telegram notification ────
   if ((parsedUrl.pathname === '/notify_telegram' || parsedUrl.pathname === '/api/notify_telegram') && req.method === 'GET') {
     res.setHeader('Content-Type', 'application/json');
     const text  = parsedUrl.searchParams.get('text') || 'Alert';
     
-    const botToken = process.env.TELEGRAM_BOT_TOKEN || '8652104877:AAGXIPJ32v69-5vmDITKusJlciKh1DjSxuQ';
-    const chatId   = process.env.TELEGRAM_CHAT_ID   || '5084168636'; // Replace with your @userinfobot ID
+    const botToken = process.env.TELEGRAM_BOT_TOKEN;
+    const chatId   = process.env.TELEGRAM_CHAT_ID; // must be provided via environment
+
+    if (!botToken || !chatId) {
+      res.writeHead(500);
+      res.end(JSON.stringify({ error: 'missing-telegram-config' }));
+      return;
+    }
 
     const url = `https://api.telegram.org/bot${botToken}/sendMessage?chat_id=${chatId}&text=${encodeURIComponent(text)}`;
 
